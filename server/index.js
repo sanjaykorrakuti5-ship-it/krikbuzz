@@ -1,5 +1,7 @@
 import express from "express";
 import { signup, login, me, requireAuth } from "./auth.js";
+import http from "http";
+import { attachWebSocket } from "./ws.js";
 import cors from "cors";
 import "dotenv/config";
 
@@ -15,4 +17,9 @@ app.post("/api/auth/login", login);
 app.get("/api/auth/me", requireAuth, me);
 
 const PORT = process.env.PORT || 4000;
-app.listen(PORT, () => console.log(`API on port ${PORT}`));
+const server = http.createServer(app);
+attachWebSocket(server);
+
+server.listen(process.env.PORT || 4000, () => {
+  console.log(`API on port ${process.env.PORT || 4000}`);
+});
