@@ -2,42 +2,28 @@ import { useEffect, useState } from "react";
 import { connectSocket, onSocketMessage, store } from "./socket";
 
 export default function LiveMatch() {
-  const [balls, setBalls] = useState([]);
-  const [score, setScore] = useState({ runs: 0, wickets: 0 });
-  const [lastOver, setLastOver] = useState(null);
-  const [connected, setConnected] = useState(false);
+  const [, force] = useState(0);
 
   useEffect(() => {
-        const ws = connectSocket();
-    setConnected(ws.readyState === WebSocket.OPEN);
-    ws.addEventListener("open", () => setConnected(true));
-    ws.addEventListener("close", () => setConnected(false));
-
-    const unsub = onSocketMessage((data) => {
-      if (data.type === "history") {
-        setBalls(data.balls || []);
-        const runs = (data.balls || []).reduce((s, b) => s + b.runs, 0);
-        const wickets = (data.balls || []).filter((b) => b.is_wicket).length;
-        setScore({ runs, wickets });
-      }
-      if (data.type === "ball") {
-        setBalls((prev) => [...prev.slice(-23), data.ball]);
-        setScore((prev) => ({
-          runs: prev.runs + data.ball.runs,
-          wickets: prev.wickets + (data.ball.is_wicket ? 1 : 0),
-        }));
-      }
-      if (data.type === "over_complete") setLastOver(data);
-    });
-
-    return () => {
-      unsub();
-      ws.onopen = null;
-    };
+    connectSocket();
+    const unsub = onSocketMessage(() => force((n) => n + 1));
+    return unsub;
   }, []);
 
-  const recent = [...balls].slice(-6).reverse();
+  const balls = store.balls;
+  const connected = store.connected;
+  const lastOver = store.lastOver;
+
   const last = balls[balls.length - 1];
+  const currentInnings = last ? last.innings : 1;
+  const inningsBalls = balls.filter((b) => b.innings === currentInnings);
+
+  const score = {
+    runs: inningsBalls.reduce((s, b) => s + b.runs, 0),
+    wickets: inningsBalls.filter((b) => b.is_wicket).length,
+  };
+
+  const recent = [...inningsBalls].slice(-6).reverse();
 
   return (
     <div className="space-y-4">
@@ -69,7 +55,9 @@ export default function LiveMatch() {
           </span>
         </div>
         <p className="mt-1 text-xs text-slate-400">
-          {last ? `Over ${last.over}.${last.ball_in_over} • Innings ${last.innings}` : "Waiting for first ball..."}
+          {last
+            ? `Over ${last.over}.${last.ball_in_over} • Innings ${last.innings}`
+            : "Waiting for first ball..."}
         </p>
 
         <div className="mt-4 flex gap-2">
