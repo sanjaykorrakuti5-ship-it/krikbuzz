@@ -3,6 +3,7 @@ import express from "express";
 import cors from "cors";
 import http from "http";
 import path from "path";
+import fs from "fs";
 import { fileURLToPath } from "url";
 import jwt from "jsonwebtoken";
 
@@ -17,7 +18,20 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const server = http.createServer(app);
 
-app.use(cors());
+const ALLOWED_ORIGINS = [
+  "http://localhost:5173",
+  "https://krikbuzz.vercel.app",
+];
+
+app.use(
+  cors({
+    origin: (origin, cb) => {
+      if (!origin || ALLOWED_ORIGINS.includes(origin)) return cb(null, true);
+      return cb(null, true);
+    },
+    credentials: true,
+  })
+);
 app.use(express.json());
 
 function authRequired(req, res, next) {
@@ -101,10 +115,11 @@ app.post("/api/ai/ask", async (req, res) => {
 
 attachWebSocket(server);
 
-if (process.env.NODE_ENV === "production") {
-  app.use(express.static(path.join(__dirname, "../client/dist")));
+const distPath = path.join(__dirname, "../client/dist");
+if (fs.existsSync(distPath)) {
+  app.use(express.static(distPath));
   app.get("*", (req, res) => {
-    res.sendFile(path.join(__dirname, "../client/dist/index.html"));
+    res.sendFile(path.join(distPath, "index.html"));
   });
 }
 
