@@ -1,57 +1,61 @@
-CREATE TABLE IF NOT EXISTS users (
+DROP TABLE IF EXISTS chat_messages;
+DROP TABLE IF EXISTS predictions;
+DROP TABLE IF EXISTS balls;
+DROP TABLE IF EXISTS matches;
+DROP TABLE IF EXISTS users;
+
+CREATE TABLE users (
   id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
   email TEXT UNIQUE NOT NULL,
   password_hash TEXT NOT NULL,
-  name TEXT NOT NULL,
-  role TEXT NOT NULL DEFAULT 'fan' CHECK (role IN ('fan','admin')),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  role TEXT NOT NULL DEFAULT 'fan',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE TABLE IF NOT EXISTS matches (
+CREATE TABLE matches (
   id TEXT PRIMARY KEY,
   team_a TEXT NOT NULL,
   team_b TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'live',
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE TABLE IF NOT EXISTS balls (
+CREATE TABLE balls (
   id SERIAL PRIMARY KEY,
-  match_id TEXT NOT NULL REFERENCES matches(id),
-  seq INTEGER NOT NULL,
-  innings INTEGER NOT NULL,
-  over INTEGER NOT NULL,
-  ball_in_over INTEGER NOT NULL,
-  batter TEXT NOT NULL,
-  bowler TEXT NOT NULL,
-  runs INTEGER NOT NULL DEFAULT 0,
-  extra_type TEXT,
-  extra_runs INTEGER NOT NULL DEFAULT 0,
-  is_legal BOOLEAN NOT NULL DEFAULT true,
-  is_wicket BOOLEAN NOT NULL DEFAULT false,
+  match_id TEXT NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+  innings INT NOT NULL DEFAULT 1,
+  over INT NOT NULL,
+  ball_in_over INT NOT NULL,
+  batsman TEXT,
+  bowler TEXT,
+  runs INT NOT NULL DEFAULT 0,
+  is_wicket BOOLEAN NOT NULL DEFAULT FALSE,
   commentary TEXT,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  UNIQUE (match_id, seq)
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE(match_id, innings, over, ball_in_over)
 );
 
-CREATE TABLE IF NOT EXISTS predictions (
+CREATE TABLE predictions (
   id SERIAL PRIMARY KEY,
-  user_id INTEGER NOT NULL REFERENCES users(id),
-  match_id TEXT NOT NULL REFERENCES matches(id),
-  innings INTEGER NOT NULL,
-  over INTEGER NOT NULL,
-  bucket TEXT NOT NULL CHECK (bucket IN ('0-5','6-10','11+')),
-  points INTEGER,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  UNIQUE (user_id, match_id, innings, over)
+  match_id TEXT NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+  user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  innings INT NOT NULL DEFAULT 1,
+  over INT NOT NULL,
+  prediction TEXT NOT NULL,
+  points INT NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE TABLE IF NOT EXISTS chat_messages (
+CREATE TABLE chat_messages (
   id SERIAL PRIMARY KEY,
-  match_id TEXT NOT NULL REFERENCES matches(id),
-  user_id INTEGER NOT NULL REFERENCES users(id),
-  text TEXT NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  match_id TEXT NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+  user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  message TEXT NOT NULL,
+  is_flagged BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX IF NOT EXISTS idx_balls_match_seq ON balls(match_id, seq);
+INSERT INTO matches (id, team_a, team_b, status)
+VALUES ('demo', 'India', 'Australia', 'live')
+ON CONFLICT (id) DO NOTHING;

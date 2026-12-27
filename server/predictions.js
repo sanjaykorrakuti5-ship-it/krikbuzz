@@ -1,83 +1,93 @@
 import { query } from "./db.js";
 
-const BUCKETS = {
-  "0-5": [0, 5],
-  "6-10": [6, 10],
-  "11+": [11, Infinity],
-};
+const VALID = ["over_6_plus", "over_under_6", "wicket", "boundary"];
 
 export async function createPrediction(req, res) {
-  const { matchId = "demo", innings = 1, over, bucket } = req.body || {};
-  if (!over || !BUCKETS[bucket]) {
-    return res.status(400).json({ error: "over and valid bucket required" });
-  }
-
-  const { rows: last } = await query(
-    "SELECT COALESCE(MAX(seq),0) AS maxseq FROM balls WHERE match_id = $1",
-    [matchId]
-  );
-  const currentOver = Math.floor(Number(last[0].maxseq) / 6) + 1;
-  if (Number(over) < currentOver) {
-    return res.status(400).json({ error: "This over has already started" });
-  }
-
   try {
-    const { rows } = await query(
-      `INSERT INTO predictions (user_id, match_id, innings, over, bucket)
-       VALUES ($1,$2,$3,$4,$5)
-       ON CONFLICT (user_id, match_id, innings, over)
-       DO UPDATE SET bucket = EXCLUDED.bucket, points = NULL
-       RETURNING *`,
-      [req.user.id, matchId, innings, over, bucket]
+    const { matchId, innings, over, prediction } = req.body;
+    if (!matchId || !innings || !over || !prediction) {
+      return res.status(400).json({ error: "matchId, innings, over, prediction required" });
+    }
+    if (!VALID.includes(prediction)) {
+      return res.status(400).json({ error: "Invalid prediction option" });
+    }
+
+    const result = await query(
+      `INSERT INTO predictions (match_id, user_id, innings, over, prediction)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id, match_id, innings, over, prediction, points`,
+      [matchId, req.user.id, innings, over, prediction]
     );
-    res.status(201).json({ prediction: rows[0] });
+
+    res.status(201).json({ prediction: result.rows[0] });
   } catch (err) {
-    res.status(500).json({ error: "Prediction failed" });
+    console.error("Prediction error:", err.message);
+    res.status(500).json({ error: "Failed to save prediction" });
   }
 }
 
 export async function myPredictions(req, res) {
-  const { rows } = await query(
-    `SELECT * FROM predictions WHERE user_id = $1 ORDER BY innings, over`,
-    [req.user.id]
-  );
-  res.json({ predictions: rows });
+  try {
+    const result = await query(
+      "SELECT * FROM predictions WHERE user_id = $1 ORDER BY created_at DESC",
+      [req.user.id]
+    );
+    res.json({ predictions: result.rows });
+  } catch (err) {
+    console.error("My predictions error:", err.message);
+    res.status(500).json({ error: "Failed to load predictions" });
+  }
 }
 
 export async function leaderboard(req, res) {
-  const { rows } = await query(
-    `SELECT u.name, u.id,
-            COALESCE(SUM(p.points), 0)::int AS points,
-            COUNT(p.id)::int AS predictions
-     FROM users u
-     LEFT JOIN predictions p ON p.user_id = u.id AND p.points IS NOT NULL
-     GROUP BY u.id, u.name
-     ORDER BY points DESC, u.name ASC
-     LIMIT 50`
-  );
-  res.json({ leaderboard: rows });
+  try {
+    const result = await query(
+      `SELECT u.id, u.name, COALESCE(SUM(p.points), 0) AS total_points
+       FROM users u
+       LEFT JOIN predictions p ON p.user_id = u.id
+       GROUP BY u.id, u.name
+       ORDER BY total_points DESC, u.name ASC
+       LIMIT 50`
+    );
+    res.json({ leaders: result.rows });
+  } catch (err) {
+    console.error("Leaderboard error:", err.message);
+    res.status(500).json({ error: "Failed to load leaderboard" });
+  }
 }
 
 export async function scoreOver(matchId, innings, over) {
-  const { rows: balls } = await query(
-    `SELECT runs FROM balls
+  const balls = await query(
+    `SELECT runs, is_wicket FROM balls
      WHERE match_id = $1 AND innings = $2 AND over = $3`,
     [matchId, innings, over]
   );
-  if (balls.length < 6) return;
 
-  const total = balls.reduce((s, b) => s + b.runs, 0);
-  const correct = Object.entries(BUCKETS)
-    .filter(([, [lo, hi]]) => total >= lo && total <= hi)
-    .map(([k]) => k)[0];
+  if (balls.rows.length === 0) return null;
 
-  const points = total >= 11 ? 15 : total >= 6 ? 10 : 5;
+  const totalRuns = balls.rows.reduce((sum, b) => sum + b.runs, 0);
+  const wickets = balls.rows.filter((b) => b.is_wicket).length;
+  const hasBoundary = balls.rows.some((b) => b.runs >= 4);
 
-  await query(
-    `UPDATE predictions SET points = CASE WHEN bucket = $4 THEN $5 ELSE 0 END
-     WHERE match_id = $1 AND innings = $2 AND over = $3 AND points IS NULL`,
-    [matchId, innings, over, correct, points]
+  const outcomes = new Set();
+  if (totalRuns >= 6) outcomes.add("over_6_plus");
+  if (totalRuns < 6) outcomes.add("over_under_6");
+  if (wickets > 0) outcomes.add("wicket");
+  if (hasBoundary) outcomes.add("boundary");
+
+  const preds = await query(
+    `SELECT id, prediction FROM predictions
+     WHERE match_id = $1 AND innings = $2 AND over = $3 AND points = 0`,
+    [matchId, innings, over]
   );
 
-  return { total, correct, points };
+  let correctCount = 0;
+  for (const p of preds.rows) {
+    if (outcomes.has(p.prediction)) {
+      await query("UPDATE predictions SET points = 10 WHERE id = $1", [p.id]);
+      correctCount++;
+    }
+  }
+
+  return { totalRuns, wickets, hasBoundary, correctCount };
 }
