@@ -4,6 +4,7 @@ const MATCH_ID = "demo";
 const BALL_INTERVAL_MS = 2000;
 const MAX_OVERS = 20;
 const MAX_WICKETS = 10;
+const NEW_MATCH_PAUSE_MS = 30000;
 
 const BATSMEN = ["Rohit", "Virat", "Gill", "Rahul", "Hardik"];
 const BOWLERS = ["Starc", "Cummins", "Hazlewood", "Zampa", "Green"];
@@ -13,6 +14,7 @@ const RUN_OPTIONS = [0, 0, 0, 1, 1, 1, 2, 3, 4, 6];
 let running = false;
 let timer = null;
 let busy = false;
+let pauseUntil = 0;
 
 function pick(arr) {
   return arr[Math.floor(Math.random() * arr.length)];
@@ -47,13 +49,16 @@ async function nextBallPosition() {
      WHERE match_id = $1 AND innings = $2 AND is_wicket = TRUE`,
     [MATCH_ID, innings]
   );
+
   const inningsOver =
     w.rows[0].wickets >= MAX_WICKETS ||
     (over >= MAX_OVERS && ball_in_over >= 6);
 
   if (inningsOver) {
     if (innings >= 2) {
+      if (Date.now() < pauseUntil) return null;
       await query("DELETE FROM balls WHERE match_id = $1", [MATCH_ID]);
+      pauseUntil = Date.now() + NEW_MATCH_PAUSE_MS;
       return { innings: 1, over: 1, ball_in_over: 1 };
     }
     return { innings: innings + 1, over: 1, ball_in_over: 1 };
@@ -68,7 +73,10 @@ async function nextBallPosition() {
 }
 
 async function generateBall() {
-  const { innings, over, ball_in_over } = await nextBallPosition();
+  const pos = await nextBallPosition();
+  if (!pos) return null;
+
+  const { innings, over, ball_in_over } = pos;
   const batsman = pick(BATSMEN);
   const bowler = pick(BOWLERS);
   const isWicket = Math.random() < 0.06;

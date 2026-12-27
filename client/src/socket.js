@@ -26,15 +26,29 @@ function handle(data) {
     store.balls = data.balls || [];
     store.score = data.score || deriveScore(store.balls);
   }
+
   if (data.type === "ball") {
-    const exists = store.balls.some((b) => b.id === data.ball.id);
-    if (!exists) store.balls = [...store.balls, data.ball].slice(-200);
+    const isNewMatch =
+      data.ball.innings === 1 &&
+      data.ball.over === 1 &&
+      data.ball.ball_in_over === 1;
+
+    if (isNewMatch) {
+      store.balls = [data.ball];
+      store.lastOver = null;
+    } else {
+      const exists = store.balls.some((b) => b.id === data.ball.id);
+      if (!exists) store.balls = [...store.balls, data.ball].slice(-200);
+    }
+
     if (data.score) store.score = data.score;
     else store.score = deriveScore(store.balls);
   }
+
   if (data.type === "over_complete") {
     store.lastOver = data;
   }
+
   listeners.forEach((fn) => fn(data));
 }
 
@@ -54,11 +68,13 @@ export function connectSocket() {
     store.connected = true;
     listeners.forEach((fn) => fn({ type: "status" }));
   });
+
   socket.addEventListener("close", () => {
     store.connected = false;
     listeners.forEach((fn) => fn({ type: "status" }));
     setTimeout(connectSocket, 3000);
   });
+
   socket.addEventListener("message", (event) => {
     try {
       handle(JSON.parse(event.data));
